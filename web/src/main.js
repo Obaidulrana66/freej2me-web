@@ -2,7 +2,7 @@ import { LibMedia } from "../libmedia/libmedia.js";
 import { LibMidi, createUnlockingAudioContext } from "../libmidi/libmidi.js";
 import { codeMap, KeyRepeatManager } from "./key.js";
 import { EventQueue } from "./eventqueue.js";
-import { initKbdListeners, setKbdHandler, kbdWidth, kbdHeight } from "./screenKbd.js";
+import { initGamepad } from "./gamepad.js";
 
 // we need to import natives here, don't use System.loadLibrary
 // since CheerpJ fails to load them in firefox and we can't set breakpoints
@@ -18,12 +18,24 @@ const sp = new URLSearchParams(location.search);
 
 const cheerpjWebRoot = '/app'+location.pathname.replace(/\/[^/]*$/,'');
 
-let isMobile = sp.get('mobile');
+// Touch gamepad: on for ?mobile=1 (the game list adds it on touch) or any touch-first device.
+let isMobile = sp.get('mobile') || (window.matchMedia && matchMedia('(pointer: coarse)').matches);
+let gamepad = null;
+// share of the screen height the game gets in portrait (controls use the rest)
+const PORTRAIT_GAME_SHARE = 0.56;
 
 let display = null;
 let screenCtx = null;
 
-let fractionScale = sp.get('fractionScale') || (localStorage && localStorage.getItem("pl.zb3.freej2me.fractionScale") === "true");
+function readFractionScale() {
+    try {
+        const v = localStorage.getItem("pl.zb3.freej2me.fractionScale");
+        if (v !== null) return v === "true";
+    } catch (e) { /* storage blocked */ }
+    // on phones, fill the screen by default (whole-number scaling leaves the game tiny)
+    return !!isMobile;
+}
+let fractionScale = sp.get('fractionScale') || readFractionScale();
 let scaleSet = false;
 
 const keyRepeatManager = new KeyRepeatManager();
@@ -36,19 +48,14 @@ function autoscale() {
     let screenWidth = window.innerWidth;
     let screenHeight = window.innerHeight;
 
-    if (isMobile) {
-        document.getElementById('left-keys').style.display = '';
-        document.getElementById('right-keys').style.display = '';
-
-        if (screenWidth > screenHeight) {
-            document.body.classList.add('kbd-landscape');
-            document.body.classList.remove('kbd-portrait');
-            screenWidth = screenWidth - 2*kbdWidth;
-        } else {
-            document.body.classList.add('kbd-portrait');
-            document.body.classList.remove('kbd-landscape');
-            screenHeight = screenHeight - kbdHeight;
-        }
+    const screenArea = document.getElementById('screen-area');
+    if (isMobile && screenHeight >= screenWidth) {
+        // portrait: game on top, gamepad below it
+        screenHeight = Math.round(screenHeight * PORTRAIT_GAME_SHARE);
+        screenArea.style.bottom = (window.innerHeight - screenHeight) + 'px';
+    } else {
+        // landscape / desktop: game centered, gamepad floats on the sides
+        screenArea.style.bottom = '0';
     }
 
     let scale = Math.min(
@@ -67,10 +74,27 @@ function setListeners() {
     let mouseDown = false;
     let noMouse = false;
 
-    setKbdHandler((isDown, key) => {
-        const symbol = key.startsWith('Digit') ? key.substring(5) : '\x00';
-        keyRepeatManager.post(isDown, key, {symbol, ctrlKey: false, shiftKey: false});
-    });
+    if (isMobile) {
+        const gameId = (sp.get('app') || sp.get('jar') || 'game').replace(/[^\w.-]/g, '_');
+        gamepad = initGamepad({
+            gameId,
+            // every touch control ends up here as a normal key code (ArrowUp, Enter, Digit5...)
+            onKey: (isDown, key) => {
+                const symbol = key.startsWith('Digit') ? key.charCodeAt(5) : '\x00';
+                keyRepeatManager.post(isDown, key, {symbol, ctrlKey: false, shiftKey: false});
+            },
+            onAction: (act) => {
+                const tap = key => {
+                    keyRepeatManager.post(true, key, {symbol: '\x00'});
+                    setTimeout(() => keyRepeatManager.post(false, key, {symbol: '\x00'}), 80);
+                };
+                if (act === 'emu') tap('Escape');          // freej2me's own options menu
+                else if (act === 'fit') tap('Maximize');   // toggles fill-screen / pixel-perfect
+                else if (act === 'restart') location.reload();
+                else if (act === 'exit') location.href = './';
+            }
+        });
+    }
 
     function handleKeyEvent(e) {
         const isDown = e.type === 'keydown';
@@ -185,22 +209,23 @@ function setListeners() {
         e.preventDefault();
     });
 
+    // don't steal focus from the gamepad's settings menu (it would close iOS pickers)
+    const inGamepadUi = el => el && el.closest && el.closest('#gp-menu, #gp-editbar');
+
     document.addEventListener('mousedown', e => {
-        console.log('refocus');
+        if (inGamepadUi(e.target)) return;
         setTimeout(() => display.focus(), 20);
         ;
     });
 
     display.addEventListener('blur', e => {
-        console.log('refocus');
+        if (inGamepadUi(e.relatedTarget)) return;
         // it doesn't work without any timeout
         setTimeout(() => display.focus(), 10);
         ;
     });
 
     window.addEventListener('resize', autoscale);
-
-    initKbdListeners();
 }
 
 function setFaviconFromBuffer(arrayBuffer) {
