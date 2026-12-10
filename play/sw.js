@@ -32,7 +32,7 @@ self.addEventListener('install', e => {
     e.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL).catch(err => console.warn('precache', err))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', e => {
-    e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION && k !== CORES).map(k => caches.delete(k))))
+    e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('mbplay') && k !== VERSION && k !== CORES).map(k => caches.delete(k))))
         .then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', e => {
