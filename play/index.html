@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Madboy Play">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="theme-color" content="#0e0f14">
+<title>Madboy Play</title>
+<style>
+/* Library page: your games grouped by console. Add files from the Files app,
+   the console is detected from the file extension. Everything is stored on
+   this phone (IndexedDB) — nothing is uploaded anywhere. */
+:root { --bg: #0e0f14; --card: #171a22; --line: #262a35; --ink: #eef0f5; --dim: #8b92a5; --red: #e63c32; }
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  -webkit-tap-highlight-color: transparent; }
+.wrap { max-width: 980px; margin: 0 auto; padding: 18px 16px 40px; }
+header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+header img { width: 44px; height: 44px; border-radius: 11px; }
+h1 { font-size: 26px; line-height: 1.05; margin: 0; flex: 1; }
+h1 small { display: block; font-size: 13px; font-weight: 500; color: var(--dim); margin-top: 3px; }
+.btn { font: 600 15px inherit; font-family: inherit; min-height: 44px; padding: 0 16px; border-radius: 12px; border: 0; background: #262a35; color: #fff; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+.btn.primary { background: var(--red); }
+.btn:active { filter: brightness(1.25); }
+.tabs { display: flex; gap: 8px; overflow-x: auto; padding: 4px 0 12px; scrollbar-width: none; }
+.tabs button { flex: none; font: 600 14px inherit; font-family: inherit; min-height: 38px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--dim); }
+.tabs button.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.game { position: relative; background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 12px; text-align: left; color: inherit; font: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 10px; min-height: 150px; }
+.game:active { transform: scale(.98); }
+.cart { height: 70px; border-radius: 10px; display: flex; align-items: flex-end; padding: 8px; font-weight: 800; font-size: 13px; letter-spacing: .04em; color: #fff;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--c) 85%, white 15%), var(--c)); box-shadow: inset 0 -6px 0 rgba(0,0,0,.18); }
+.game b { font-size: 15px; line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.game small { color: var(--dim); font-size: 12px; }
+.more { position: absolute; top: 6px; right: 6px; width: 36px; height: 36px; border-radius: 10px; border: 0; background: rgba(0,0,0,.35); color: #fff; font-size: 18px; }
+.jar { --c: #2f8f5b; }
+.cover { height: 120px; border-radius: 10px; background: #0b0c10; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.cover img { width: 100%; height: 100%; object-fit: contain; }
+.badge { position: absolute; left: 18px; top: 18px; background: rgba(0,0,0,.65); color: #fff; font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; }
+.sys { font-size: 11px; font-weight: 700; color: var(--dim); letter-spacing: .04em; }
+.bios-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.bios-row small { display: block; color: var(--dim); font-size: 12px; }
+.empty { border: 2px dashed var(--line); border-radius: 18px; padding: 32px 20px; text-align: center; color: var(--dim); }
+.empty b { display: block; color: var(--ink); font-size: 18px; margin-bottom: 6px; }
+.foot { margin-top: 28px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; color: var(--dim); font-size: 13px; }
+.foot .sp { flex: 1; min-width: 120px; }
+dialog { max-height: 88vh; overflow: auto; border: 0; border-radius: 18px; background: #16181f; color: var(--ink); padding: 18px; width: min(420px, 92vw); }
+dialog::backdrop { background: rgba(0,0,0,.6); }
+dialog h3 { margin: 0 0 6px; }
+dialog p { color: var(--dim); margin: 0 0 12px; font-size: 14px; overflow-wrap: anywhere; }
+dialog .opts { display: grid; gap: 8px; }
+dialog input[type=text] { width: 100%; font-size: 16px; padding: 10px 12px; border-radius: 10px; border: 1px solid #3a3f4d; background: #232631; color: #fff; }
+#status { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 16px); transform: translateX(-50%); background: #262a35; padding: 10px 16px; border-radius: 999px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+#status.show { opacity: 1; }
+@media (max-width: 520px) { header .btn.primary { width: 100%; justify-content: center; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <img src="icon-180.png" alt="">
+    <h1>Madboy Play<small>GBA · SNES · NES · Game Boy · Genesis · Java</small></h1>
+    <label class="btn primary" for="add">＋ Add games</label>
+    <input id="add" type="file" multiple hidden>
+  </header>
+
+  <div class="tabs" id="tabs"></div>
+  <div class="grid" id="grid"></div>
+
+  <div class="foot">
+    <span class="sp">Games and saves stay on this device. Back up once in a while.</span>
+    <button class="btn" id="backup">Backup</button>
+    <label class="btn" for="restore">Restore</label>
+    <input id="restore" type="file" hidden>
+  </div>
+</div>
+
+<dialog id="pick"><h3>Which console?</h3><p id="pick-file"></p><div class="opts" id="pick-opts"></div></dialog>
+<dialog id="manage"><h3 id="m-title"></h3><p id="m-info"></p>
+  <div class="opts">
+    <input type="text" id="m-name" aria-label="Game name">
+    <button class="btn" data-a="rename">Save name</button>
+    <button class="btn" data-a="cover">Choose cover image…</button>
+    <button class="btn" data-a="findart">Find box art online</button>
+    <input type="file" id="m-cover" accept="image/*" hidden>
+    <button class="btn" data-a="delete" style="background:#5a1f1c">Delete game and its saves</button>
+    <button class="btn" data-a="close">Close</button>
+  </div></dialog>
+<dialog id="bios"><h3>BIOS files</h3><p>Some consoles run better with their original BIOS file. Pick the file from the Files app — it stays on this phone.</p>
+  <div id="bios-list"></div><div class="opts" style="margin-top:12px"><button class="btn" data-b="close">Close</button></div>
+  <input type="file" id="bios-file" hidden></dialog>
+<div id="status"></div>
+
+<script type="module">
+import { put, get, del, all, keys, SYSTEMS, detectSystem, boxartUrls, candidates } from './db.js?v=5';
+import './offline.js?v=5';
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+let filter = 'all', roms = [];
+function status(t, ms = 1800) { const el = $('#status'); el.textContent = t; el.classList.add('show'); clearTimeout(el._t); if (ms) el._t = setTimeout(() => el.classList.remove('show'), ms); }
+
+// ---------- render ----------
+async function render() {
+    roms = (await all('roms')).sort((a, b) => (b.lastPlayed || b.added) - (a.lastPlayed || a.added));
+    const present = [...new Set(roms.map(r => r.system))];
+    const tabs = [['all', 'All'], ...Object.entries(SYSTEMS).filter(([k]) => present.includes(k)).map(([k, s]) => [k, s.short])];
+    if (!tabs.some(t => t[0] === filter)) filter = 'all';
+    $('#tabs').innerHTML = tabs.map(([k, t]) => `<button class="${k === filter ? 'on' : ''}" data-f="${k}">${esc(t)}</button>`).join('');
+
+    const list = roms.filter(r => filter === 'all' || r.system === filter);
+    const jarCard = filter === 'all' ? `<a class="game jar" href="../web/" style="text-decoration:none">
+        <div class="cart" style="--c:#2f8f5b">JAVA</div><b>Java phone games</b><small>Your .jar games (separate list)</small></a>` : '';
+    if (!roms.length) {
+        $('#grid').innerHTML = jarCard + `<div class="empty" style="grid-column:1/-1"><b>No games yet</b>
+            Tap <b style="display:inline">＋ Add games</b> and pick game files from the Files app. Supported: .gba .smc/.sfc .nes .gb/.gbc .md/.gen .sms .gg (zip files: it asks which console).</div>`;
+        return;
+    }
+    const resumable = new Set((await keys('states')).filter(k => String(k).endsWith(':auto')).map(k => String(k).slice(0, -5)));
+    coverUrls.splice(0).forEach(u => URL.revokeObjectURL(u));
+    $('#grid').innerHTML = list.map(r => {
+        const s = SYSTEMS[r.system];
+        let art = `<div class="cart" style="--c:${s.color}">${esc(s.short)}</div>`;
+        if (r.cover) { const u = URL.createObjectURL(r.cover); coverUrls.push(u); art = `<div class="cover"><img src="${u}" alt=""></div>`; }
+        return `<div class="game" data-id="${esc(r.id)}" role="button" tabindex="0">
+            ${art}${resumable.has(r.id) ? '<span class="badge">▶ Resume</span>' : ''}
+            <span class="sys">${esc(s.short)}${s.experimental ? ' · <span class="exp">experimental</span>' : ''}</span>
+            <b>${esc(r.name)}</b><small>${r.lastPlayed ? 'Played ' + ago(r.lastPlayed) : 'Never played'}</small>
+            <button class="more" data-m="${esc(r.id)}" aria-label="Manage">⋯</button></div>`;
+    }).join('') + jarCard;
+    fetchMissingArt(roms);
+}
+const coverUrls = [];
+
+// Box art: try libretro-thumbnails once per game, keep the image in the DB so it works offline.
+let artBusy = false;
+async function findArt(r) {
+    const base = (r.orig || r.name).replace(/\.[^.]+$/, '');
+    for (const url of boxartUrls(r.system, base)) {
+        try {
+            const res = await fetch(url);
+            if (res.ok) { const blob = await res.blob(); if (blob.size > 500) return blob; }
+        } catch (e) { /* offline */ }
+    }
+    return null;
+}
+async function fetchMissingArt(list) {
+    if (artBusy || !navigator.onLine) return;
+    artBusy = true;
+    let changed = false;
+    for (const r of list) {
+        if (r.cover || r.artTried) continue;
+        const blob = await findArt(r);
+        const fresh = await get('roms', r.id);
+        if (!fresh) continue;
+        await put('roms', { ...fresh, cover: blob || null, artTried: true });
+        if (blob) changed = true;
+    }
+    artBusy = false;
+    if (changed) render();
+}
+function ago(t) {
+    const m = Math.round((Date.now() - t) / 60000);
+    if (m < 1) return 'just now'; if (m < 60) return m + ' min ago';
+    const h = Math.round(m / 60); if (h < 24) return h + ' h ago';
+    return Math.round(h / 24) + ' d ago';
+}
+
+$('#tabs').addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (b) { filter = b.dataset.f; render(); } });
+$('#grid').addEventListener('click', e => {
+    const m = e.target.closest('[data-m]');
+    if (m) { e.stopPropagation(); return openManage(m.dataset.m); }
+    const g = e.target.closest('.game[data-id]');
+    if (g) {
+        const r = roms.find(x => x.id === g.dataset.id);
+        location.href = 'player.html?id=' + encodeURIComponent(g.dataset.id);
+    }
+});
+
+// ---------- add games ----------
+function pickSystem(file) {
+    return new Promise(res => {
+        const d = $('#pick');
+        $('#pick-file').textContent = file.name + ' — the file type doesn\'t say which console it is for.';
+        $('#pick-opts').innerHTML = candidates(file.name).map(k => [k, SYSTEMS[k]]).map(([k, s]) => `<button class="btn" data-s="${k}">${esc(s.name)}${s.experimental ? ' (experimental)' : ''}</button>`).join('')
+            + '<button class="btn" data-s="">Skip this file</button>';
+        $('#pick-opts').onclick = e => { const b = e.target.closest('[data-s]'); if (b) { d.close(); res(b.dataset.s || null); } };
+        d.showModal();
+    });
+}
+const nice = f => f.replace(/\.[^.]+$/, '').replace(/[_.]+/g, ' ').replace(/\s*[\(\[][^\)\]]*[\)\]]/g, '').trim() || f;
+
+$('#add').addEventListener('change', async e => {
+    const files = [...e.target.files];
+    e.target.value = '';
+    let added = 0;
+    for (const f of files) {
+        if (/\.(jar|jad)$/i.test(f.name)) { status('Java games go in the Java list (green JAVA card)', 3000); continue; }
+        const system = detectSystem(f.name) || await pickSystem(f);
+        if (!system) continue;
+        const id = system + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        status('Adding ' + f.name + '…', 0);
+        // keep arcade zip names exactly (FBNeo identifies the game by its file name)
+        const file = system === 'arcade' ? f.name : f.name.replace(/[^\w.-]/g, '_');
+        await put('roms', { id, name: nice(f.name), orig: f.name, file, system, size: f.size, added: Date.now(), data: f });
+        added++;
+    }
+    if (added) status(added + (added === 1 ? ' game added' : ' games added'));
+    render();
+});
+
+// ---------- manage ----------
+let managing = null;
+async function openManage(id) {
+    managing = await get('roms', id);
+    if (!managing) return;
+    $('#m-title').textContent = managing.name;
+    $('#m-info').textContent = SYSTEMS[managing.system].name + ' · ' + (managing.size / 1048576).toFixed(1) + ' MB · ' + managing.file;
+    $('#m-name').value = managing.name;
+    $('#manage').showModal();
+}
+$('#manage').addEventListener('click', async e => {
+    const a = e.target.closest('[data-a]')?.dataset.a;
+    if (!a) return;
+    if (a === 'rename') { const n = $('#m-name').value.trim(); if (n) await put('roms', { ...managing, name: n }); }
+    if (a === 'cover') { $('#m-cover').click(); return; }
+    if (a === 'findart') {
+        status('Searching box art…', 0);
+        const blob = await findArt(managing);
+        if (blob) { await put('roms', { ...(await get('roms', managing.id)), cover: blob, artTried: true }); status('Box art found'); }
+        else status('No box art found — try "Choose cover image"', 3000);
+    }
+    if (a === 'delete') {
+        if (!$('#manage').dataset.confirm) { $('#manage').dataset.confirm = '1'; e.target.textContent = 'Tap again to delete'; return; }
+        await del('roms', managing.id); await del('srm', managing.id);
+        for (const s of [1, 2, 3]) await del('states', managing.id + ':' + s);
+    }
+    delete $('#manage').dataset.confirm;
+    $('#manage [data-a=delete]').textContent = 'Delete game and its saves';
+    $('#manage').close();
+    render();
+});
+
+$('#m-cover').addEventListener('change', async e => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f || !managing) return;
+    await put('roms', { ...(await get('roms', managing.id)), cover: f, artTried: true });
+    $('#manage').close(); render();
+});
+
+// ---------- BIOS files ----------
+async function renderBios() {
+    const rows = [];
+    for (const [k, sy] of Object.entries(SYSTEMS)) {
+        if (!sy.bios) continue;
+        const b = await get('bios', k);
+        rows.push(`<div class="bios-row"><span><b>${esc(sy.name)}</b>${sy.bios.required ? ' <span class="exp">required</span>' : ''}<small>${b ? '✓ ' + esc(b.name) : 'Not added — e.g. ' + esc(sy.bios.file)}</small><small>${esc(sy.bios.why)}</small></span>
+            <span><button class="btn" data-bs="${k}">${b ? 'Replace' : 'Add'}</button>${b ? ` <button class="btn" data-br="${k}">Remove</button>` : ''}</span></div>`);
+    }
+    $('#bios-list').innerHTML = rows.join('');
+}
+let biosFor = null;
+$('#bios').addEventListener('click', async e => {
+    if (e.target.closest('[data-b=close]')) return $('#bios').close();
+    const s = e.target.closest('[data-bs]'), r = e.target.closest('[data-br]');
+    if (s) { biosFor = s.dataset.bs; $('#bios-file').click(); }
+    if (r) { await del('bios', r.dataset.br); renderBios(); }
+});
+$('#bios-file').addEventListener('change', async e => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f || !biosFor) return;
+    await put('bios', { name: f.name, data: f }, biosFor);
+    status('BIOS added'); renderBios();
+});
+
+// ---------- backup / restore ----------
+// File format: "MBPLAY1\n" + 4-byte header length + JSON header + all data back to back.
+$('#backup').addEventListener('click', async () => {
+    status('Preparing backup…', 0);
+    const parts = [], header = { roms: [], states: [], srm: [], bios: [], ls: {} };
+    let off = 0;
+    const add = blob => { const o = off; parts.push(blob); off += blob.size; return [o, blob.size]; };
+    for (const r of await all('roms')) { const { data, cover, ...meta } = r; header.roms.push({ ...meta, at: add(data), cover: cover ? add(cover) : null }); }
+    for (const k of await keys('states')) { const s = await get('states', k); header.states.push({ k, time: s.time, at: add(new Blob([s.data])), thumb: s.thumb ? add(s.thumb) : null }); }
+    for (const k of await keys('bios')) { const b = await get('bios', k); header.bios.push({ k, name: b.name, at: add(b.data) }); }
+    // button layouts, cheats and settings
+    try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (/^(mbpad|mbcheat|mbplay)\./.test(k)) header.ls[k] = localStorage.getItem(k); } } catch (e) { /* */ }
+    for (const k of await keys('srm')) { const s = await get('srm', k); header.srm.push({ k, time: s.time, at: add(new Blob([s.data])) }); }
+    const hb = new TextEncoder().encode(JSON.stringify(header));
+    const len = new Uint8Array(4); new DataView(len.buffer).setUint32(0, hb.length);
+    const file = new Blob([new TextEncoder().encode('MBPLAY1\n'), len, hb, ...parts], { type: 'application/octet-stream' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file);
+    const d = new Date();
+    a.download = `Madboy Play backup ${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.mbplay`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    status('Backup ready (' + (file.size / 1048576).toFixed(1) + ' MB)');
+});
+
+$('#restore').addEventListener('change', async e => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    try {
+        status('Restoring…', 0);
+        const head = new Uint8Array(await f.slice(0, 12).arrayBuffer());
+        if (new TextDecoder().decode(head.slice(0, 8)) !== 'MBPLAY1\n') throw new Error('Not a Madboy Play backup');
+        const hlen = new DataView(head.buffer).getUint32(8);
+        const header = JSON.parse(await f.slice(12, 12 + hlen).text());
+        const base = 12 + hlen;
+        const part = ([o, n]) => f.slice(base + o, base + o + n);
+        const blobOf = async (at, type) => new Blob([await part(at).arrayBuffer()], type ? { type } : undefined);
+        for (const r of header.roms) { const { at, cover, ...meta } = r; await put('roms', { ...meta, data: await blobOf(at), cover: cover ? await blobOf(cover, 'image/png') : null }); }
+        for (const s of header.states) await put('states', { time: s.time, data: new Uint8Array(await part(s.at).arrayBuffer()), thumb: s.thumb ? await blobOf(s.thumb, 'image/png') : null }, s.k);
+        for (const b of header.bios || []) await put('bios', { name: b.name, data: await blobOf(b.at) }, b.k);
+        try { for (const [k, v] of Object.entries(header.ls || {})) localStorage.setItem(k, v); } catch (e) { /* */ }
+        for (const s of header.srm) await put('srm', { time: s.time, data: new Uint8Array(await part(s.at).arrayBuffer()) }, s.k);
+        status('Restored ' + header.roms.length + ' games');
+        render();
+    } catch (err) { status('Restore failed: ' + err.message, 3500); }
+});
+
+render();
+if (location.hash === '#bios') { renderBios().then(() => $('#bios').showModal()); }
+</script>
+</body>
+</html>

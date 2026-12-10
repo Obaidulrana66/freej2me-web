@@ -1,0 +1,210 @@
+/* Madboy Touch Gamepad for freej2me-web
+   Floating modern touch controls drawn over the game screen.
+   Every control is positioned by its CENTER, as a fraction of the safe area
+   (so layouts survive different phone sizes), and sized in px * global scale. */
+
+#gp {
+    position: fixed;
+    /* keep controls out of the notch / home-bar areas */
+    top: env(safe-area-inset-top, 0px);
+    right: env(safe-area-inset-right, 0px);
+    bottom: env(safe-area-inset-bottom, 0px);
+    left: env(safe-area-inset-left, 0px);
+    pointer-events: none;            /* empty space lets touches reach the game (touchscreen games) */
+    z-index: 10;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+    font-family: -apple-system, system-ui, "Segoe UI", Roboto, sans-serif;
+}
+#gp * { box-sizing: border-box; }
+
+/* ---------- shared control look ---------- */
+.gc {
+    position: absolute;
+    pointer-events: auto;
+    touch-action: none;
+    transform: translate(-50%, -50%);
+    opacity: var(--gp-opacity, .55);
+    transition: opacity .15s;
+}
+.gbtn {
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.28), rgba(255,255,255,.06) 60%), rgba(20,22,30,.55);
+    border: 2px solid rgba(255,255,255,.55);
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 700;
+    letter-spacing: .02em;
+    box-shadow: 0 4px 14px rgba(0,0,0,.35), inset 0 -3px 0 rgba(0,0,0,.25);
+    transition: transform .06s, background-color .06s, opacity .15s;
+}
+.gbtn.on {
+    transform: translate(-50%, -50%) scale(.9);
+    background-color: rgba(255,255,255,.45);
+    opacity: calc(var(--gp-opacity, .55) + .3);
+}
+.gbtn.fire { background-color: rgba(230,60,50,.65); border-color: rgba(255,200,190,.8); }
+.gbtn.pill { border-radius: 999px; font-size: 14px; }
+.gbtn.small { font-size: 18px; }
+
+/* ---------- joystick ---------- */
+.gstick {
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(255,255,255,.05) 40%, rgba(255,255,255,.14) 70%), rgba(20,22,30,.4);
+    border: 2px solid rgba(255,255,255,.45);
+    box-shadow: 0 4px 18px rgba(0,0,0,.3);
+}
+.gstick .knob {
+    position: absolute;
+    left: 50%; top: 50%;
+    width: 44%; height: 44%;
+    margin: -22% 0 0 -22%;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #fff, #c9ccd6 60%, #9aa0ae);
+    box-shadow: 0 3px 10px rgba(0,0,0,.45);
+    will-change: transform;
+}
+/* little direction ticks */
+.gstick .tick { position: absolute; width: 0; height: 0; border: 7px solid transparent; opacity: .6; }
+.gstick .tick.u { left: 50%; top: 6px; margin-left: -7px; border-bottom-color: #fff; border-top: 0; }
+.gstick .tick.d { left: 50%; bottom: 6px; margin-left: -7px; border-top-color: #fff; border-bottom: 0; }
+.gstick .tick.l { top: 50%; left: 6px; margin-top: -7px; border-right-color: #fff; border-left: 0; }
+.gstick .tick.r { top: 50%; right: 6px; margin-top: -7px; border-left-color: #fff; border-right: 0; }
+.gstick .tick.lit { opacity: 1; filter: drop-shadow(0 0 4px #fff); }
+
+/* D-pad (cross) style */
+.gstick.cross { border-radius: 18%; background: none; border: 0; box-shadow: none; }
+.gstick.cross .knob { display: none; }
+.gstick.cross::before, .gstick.cross::after {
+    content: ""; position: absolute; background: rgba(20,22,30,.6);
+    border: 2px solid rgba(255,255,255,.5); border-radius: 12px;
+    box-shadow: 0 4px 14px rgba(0,0,0,.35);
+}
+.gstick.cross::before { left: 33%; right: 33%; top: 0; bottom: 0; }
+.gstick.cross::after  { top: 33%; bottom: 33%; left: 0; right: 0; }
+.gstick.cross .tick { z-index: 1; border-width: 10px; }
+.gstick.cross .tick.u { margin-left: -10px; top: 9%; }
+.gstick.cross .tick.d { margin-left: -10px; bottom: 9%; }
+.gstick.cross .tick.l { margin-top: -10px; left: 9%; }
+.gstick.cross .tick.r { margin-top: -10px; right: 9%; }
+
+/* ---------- numpad popup ---------- */
+.gnum {
+    display: none;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    padding: 8px;
+    border-radius: 16px;
+    background: rgba(15,17,24,.7);
+    border: 1px solid rgba(255,255,255,.3);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+}
+.gnum.open { display: grid; }
+.gnum .gbtn { position: static; transform: none; border-radius: 12px; width: auto; height: auto; aspect-ratio: 1.4; font-size: 20px; opacity: 1; }
+.gnum .gbtn.on { transform: scale(.92); }
+
+/* ---------- edit mode ---------- */
+#gp.edit .gc { opacity: .95; outline: 2px dashed rgba(255,220,0,.9); outline-offset: 4px; }
+#gp.edit .gc.sel { outline-color: #2ef; outline-style: solid; }
+#gp.edit .gnum { display: grid; }
+#gp.edit .gc.hidden-ctl { display: block !important; opacity: .3; }
+.gc.hidden-ctl { display: none; }
+#gp-editbar {
+    display: none;
+    position: fixed;
+    left: 50%; top: calc(env(safe-area-inset-top, 0px) + 8px);
+    transform: translateX(-50%);
+    z-index: 30;
+    gap: 6px;
+    flex-wrap: wrap;
+    justify-content: center;
+    max-width: 96vw;
+    padding: 8px;
+    border-radius: 14px;
+    background: rgba(15,17,24,.92);
+    color: #fff;
+    font: 600 14px -apple-system, system-ui, sans-serif;
+    pointer-events: auto;
+    touch-action: manipulation;
+}
+#gp.edit ~ #gp-editbar { display: flex; }
+#gp-editbar .lbl { align-self: center; padding: 0 6px; opacity: .8; max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- menu sheet ---------- */
+#gp-menu {
+    display: none;
+    position: fixed; inset: 0;
+    z-index: 40;
+    background: rgba(0,0,0,.55);
+    align-items: center; justify-content: center;
+    padding: 16px;
+    font: 15px/1.4 -apple-system, system-ui, sans-serif;
+    touch-action: manipulation;
+}
+#gp-menu.open { display: flex; }
+#gp-menu .sheet {
+    width: min(420px, 100%);
+    max-height: 100%;
+    overflow-y: auto;
+    border-radius: 18px;
+    background: #16181f;
+    color: #eef0f5;
+    padding: 18px 18px 12px;
+    box-shadow: 0 20px 60px rgba(0,0,0,.5);
+}
+#gp-menu h2 { margin: 0 0 12px; font-size: 20px; }
+#gp-menu .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid #262a35; }
+#gp-menu .row:last-of-type { border-bottom: 0; }
+#gp-menu .row small { display: block; color: #8b92a5; font-size: 12px; }
+#gp-menu input[type=range] { width: 140px; accent-color: #e63c32; }
+#gp-menu select { font-size: 16px; padding: 6px 8px; border-radius: 8px; background: #232631; color: #fff; border: 1px solid #3a3f4d; }
+.gp-btn {
+    font: 600 15px -apple-system, system-ui, sans-serif;
+    min-height: 44px; padding: 0 14px;
+    border-radius: 10px; border: 0;
+    background: #2a2e3a; color: #fff;
+    cursor: pointer;
+}
+.gp-btn.primary { background: #e63c32; }
+.gp-btn:active { filter: brightness(1.3); }
+#gp-menu .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
+#gp-menu .actions .wide { grid-column: 1 / -1; }
+
+/* switch for iOS haptic trick (kept off-screen) */
+#gp-haptic { position: fixed; left: -100px; top: -100px; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+@media (prefers-reduced-motion: reduce) {
+    .gbtn, .gc { transition: none; }
+}
+#gp-editbar select { font-size: 16px; min-height: 44px; padding: 0 8px; border-radius: 10px; background: #2a2e3a; color: #fff; border: 1px solid #3a3f4d; }
+
+/* ---------- multi-system additions ---------- */
+.gbtn.shoulder { border-radius: 12px 12px 22px 22px; font-size: 16px; }
+.gbtn.gear { color: #fff; }
+.gp-btn:disabled { opacity: .4; }
+#gp-menu .states { background: #1e2129; border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; }
+#gp-menu .st-title { font-weight: 700; margin-bottom: 4px; }
+#gp-menu .st-title small { font-weight: 400; color: #8b92a5; margin-left: 6px; }
+#gp-menu .st-row { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; padding: 6px 0; }
+#gp-menu .st-slot small { display: block; color: #8b92a5; font-size: 12px; }
+.gbtn.mini { font-size: 13px; }
+.gbtn.turbo { border-style: dashed; }
+#gp.pad-off .gc:not([data-c=menu]) { display: none !important; }
+#gp-menu .st-row { grid-template-columns: auto 1fr auto auto; }
+#gp-menu .st-img { width: 56px; height: 40px; border-radius: 6px; background: #0e0f14; object-fit: contain; image-rendering: pixelated; display: block; }
+#gp-menu #gp-cheats .st-row { grid-template-columns: 1fr auto auto; }
+#gp-menu #gp-cheats .st-slot small { overflow-wrap: anywhere; font-family: ui-monospace, Menlo, monospace; }
+#gp-menu #gp-cheats input[type=checkbox] { width: 22px; height: 22px; }
+#gp-menu .cheat-add { display: grid; grid-template-columns: 1fr; gap: 6px; margin-top: 6px; }
+#gp-menu .cheat-add input { font-size: 16px; padding: 9px 10px; border-radius: 9px; border: 1px solid #3a3f4d; background: #232631; color: #fff; }
+.gnum.kbd { gap: 4px; padding: 6px; }
+.gnum.kbd .gbtn { aspect-ratio: auto; height: 38px; font-size: 15px; border-radius: 8px; }
+.gnum .gbtn.on, .gnum .gbtn.sticky.on { background-color: rgba(255,255,255,.5); }
+.exp { color: #ffb347; }
+
+#gp-menu [hidden] { display: none !important; }

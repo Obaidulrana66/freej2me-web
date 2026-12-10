@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Madboy Play">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="theme-color" content="#0e0f14">
+<title>Madboy Play</title>
+<link rel="stylesheet" href="pad.css?v=5">
+<style>
+    /* Player page: EmulatorJS draws the game inside #game; our touch pad (#gp) floats on top.
+       Portrait: game takes the top GAME_SHARE of the screen, pad uses the rest.
+       Landscape: game fills the height, centered; pad floats on the sides. */
+    html, body { height: 100%; margin: 0; background: #0e0f14; color: #dfe2ea; overflow: hidden;
+        overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+        font-family: -apple-system, system-ui, sans-serif; }
+    #game { position: fixed; left: env(safe-area-inset-left, 0px); right: env(safe-area-inset-right, 0px);
+        top: env(safe-area-inset-top, 0px); height: 44%; background: #000; }
+    @media (orientation: landscape) { #game { height: auto; bottom: 0; } }
+    #msg { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 24px; z-index: 50; }
+    #msg a { color: #ff6b5f; }
+    /* hide EmulatorJS's own touch controls and menu bar - our pad replaces them */
+    .ejs_virtualGamepad_parent, .ejs_virtualGamepad_open, .ejs_menu_bar, .ejs_context_menu { display: none !important; }
+    /* EmulatorJS bug: its CSS sets the start button to position:relative, pushing it off screen. Pin it to the center. */
+    #game .ejs_start_button { position: absolute !important; top: 50% !important; bottom: auto !important;
+        left: 50% !important; transform: translate(-50%, -50%) !important; font-size: 18px !important; }
+    #toast { position: fixed; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 12px); transform: translateX(-50%);
+        background: rgba(15,17,24,.92); color: #fff; padding: 8px 14px; border-radius: 999px; font-size: 14px;
+        z-index: 60; opacity: 0; transition: opacity .2s; pointer-events: none; }
+    #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="msg">Loading…</div>
+<div id="toast"></div>
+
+<script type="module">
+import { get, put, SYSTEMS } from './db.js?v=5';
+import { initPad } from './pad.js?v=5';
+import './offline.js?v=5';
+
+const msg = document.getElementById('msg');
+const toastEl = document.getElementById('toast');
+let toastT = 0;
+function toast(t) { toastEl.textContent = t; toastEl.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('show'), 1800); }
+const ls = {
+    get(k, f) { try { const v = localStorage.getItem(k); return v === null ? f : JSON.parse(v); } catch { return f; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* */ } },
+};
+
+const id = new URLSearchParams(location.search).get('id');
+const rom = id && await get('roms', id);
+if (!rom) {
+    msg.innerHTML = 'Game not found. <a href="./">Back to library</a>';
+    throw new Error('no rom');
+}
+const sys = SYSTEMS[rom.system];
+document.title = rom.name;
+put('roms', { ...rom, lastPlayed: Date.now() });
+
+// Rewind costs memory/battery, so it's per-console and off for PS1/N64/arcade by default.
+const REWIND_KEY = 'mbplay.rewind.' + rom.system;
+const rewindOn = ls.get(REWIND_KEY, !!sys.rewind);
+
+// ---------- EmulatorJS config (read by ejs/data/loader.js) ----------
+window.EJS_player = '#game';
+window.EJS_core = sys.core;
+window.EJS_pathtodata = 'ejs/data/';
+window.EJS_DEBUG_XX = true;                 // load the non-minified engine files we host
+window.EJS_gameUrl = new File([rom.data], rom.file);
+window.EJS_gameName = 'mb-' + rom.id;       // keeps each game's in-game saves separate
+window.EJS_language = 'en-US';
+window.EJS_color = '#e63c32';
+window.EJS_backgroundColor = '#000000';
+window.EJS_startButtonName = 'Tap to start';
+window.EJS_threads = false;
+window.EJS_defaultOptions = { 'save-state-location': 'browser', rewindEnabled: rewindOn ? 'enabled' : 'disabled', 'rewind-granularity': '6' };
+// home computers: send real keyboard keys straight to the emulated machine
+if (sys.computer) window.EJS_defaultOptions.keyboardInput = 'enabled';
+if (sys.bios) {
+    const b = await get('bios', rom.system);
+    if (b) window.EJS_biosUrl = URL.createObjectURL(new File([b.data], b.name));
+    else if (sys.bios.required) {
+        msg.innerHTML = `<div><b>${sys.name} needs its BIOS file to start.</b><br><br>${sys.bios.why}<br><br>
+            <a href="./#bios">Add it in Library → BIOS files</a></div>`;
+        throw new Error('bios missing');
+    }
+}
+
+let emu = null, gm = null, started = false, ffLevel = 1;
+
+// ---------- in-game (battery) saves: mirror into our DB ----------
+async function backupSrm() {
+    if (!gm) return;
+    try {
+        const data = gm.getSaveFile();            // flushes the core's save to its file first
+        if (data && data.length) await put('srm', { time: Date.now(), data: new Uint8Array(data) }, rom.id);
+    } catch (e) { /* game without battery save */ }
+}
+async function restoreSrm() {
+    try {
+        const path = gm.getSaveFilePath();
+        if (!path || gm.FS.analyzePath(path).exists) return;   // EmulatorJS already has it
+        const s = await get('srm', rom.id);
+        if (!s) return;
+        const dir = path.substring(0, path.lastIndexOf('/'));
+        try { gm.FS.mkdirTree ? gm.FS.mkdirTree(dir) : gm.FS.mkdir(dir); } catch (e) { /* exists */ }
+        gm.FS.writeFile(path, s.data);
+        gm.loadSaveFiles();
+    } catch (e) { console.warn('srm restore', e); }
+}
+
+// ---------- save states: 3 slots + "auto" (resume point), each with a screenshot ----------
+async function shot() {
+    try {
+        const png = await Promise.race([gm.screenshot(), new Promise(r => setTimeout(() => r(null), 1500))]);
+        return png ? new Blob([png], { type: 'image/png' }) : null;
+    } catch { return null; }
+}
+async function saveState(slot, withThumb = true) {
+    const data = gm.getState();
+    const thumb = withThumb ? await shot() : null;
+    await put('states', { time: Date.now(), data, thumb }, rom.id + ':' + slot);
+}
+const thumbUrls = [];
+const states = {
+    async list() {
+        thumbUrls.splice(0).forEach(u => URL.revokeObjectURL(u));
+        const out = [];
+        for (const slot of ['auto', 1, 2, 3]) {
+            const s = await get('states', rom.id + ':' + slot);
+            if (!s) continue;
+            let thumb = null;
+            if (s.thumb) { thumb = URL.createObjectURL(s.thumb); thumbUrls.push(thumb); }
+            out.push({ slot, time: s.time, thumb });
+        }
+        return out;
+    },
+    async save(slot) {
+        if (!gm) return toast('Start the game first');
+        try { await saveState(slot); toast('Saved to slot ' + slot); }
+        catch (e) { toast('Could not save state'); console.error(e); }
+    },
+    async load(slot) {
+        const s = await get('states', rom.id + ':' + slot);
+        if (!s || !gm) return;
+        gm.loadState(s.data);
+        toast(slot === 'auto' ? 'Back to your resume point' : 'Loaded slot ' + slot);
+    },
+};
+// Auto-resume: save to the "auto" slot when you leave (and every minute while playing).
+let autoBusy = false;
+async function autoSave(withThumb) {
+    if (!gm || !started || autoBusy) return;
+    autoBusy = true;
+    try { await saveState('auto', withThumb); } catch (e) { /* core without states */ }
+    autoBusy = false;
+}
+
+// ---------- cheats (per game, localStorage) ----------
+const CHEAT_KEY = 'mbcheat.' + rom.id;
+const cheats = {
+    list: () => ls.get(CHEAT_KEY, []),
+    apply() {
+        if (!gm) return;
+        try {
+            gm.resetCheat();
+            cheats.list().forEach((c, i) => { if (c.on) gm.setCheat(i, 1, c.code); });
+        } catch (e) { console.warn('cheat', e); }
+    },
+    add(name, code) { const l = cheats.list(); l.push({ name, code: code.replace(/\s+/g, '+'), on: true }); ls.set(CHEAT_KEY, l); cheats.apply(); toast('Cheat on: ' + name); },
+    toggle(i, on) { const l = cheats.list(); if (l[i]) { l[i].on = on; ls.set(CHEAT_KEY, l); cheats.apply(); } },
+    remove(i) { const l = cheats.list(); l.splice(i, 1); ls.set(CHEAT_KEY, l); cheats.apply(); },
+};
+
+// ---------- screen filters (EmulatorJS shaders) ----------
+const FILTERS = [['disabled', 'None (sharp pixels)'], ['crt-easymode.glslp', 'CRT TV'], ['crt-geom.glslp', 'Curved CRT'],
+                 ['crt-beam', 'CRT scanlines'], ['crt-aperture.glslp', 'CRT aperture grille'], ['2xScaleHQ.glslp', 'Smooth (2x HQ)'], ['sabr', 'Smooth edges (SABR)']];
+const filters = {
+    options: FILTERS,
+    get: () => ls.get('mbplay.filter.' + rom.system, 'disabled'),
+    set(v) { ls.set('mbplay.filter.' + rom.system, v); if (emu && gm) emu.enableShader(v); },
+};
+
+// ---------- on-screen keyboard -> real keyboard events (C64 / Amiga / ZX) ----------
+const KEYCODE = { Enter: 13, Space: 32, Backspace: 8, Escape: 27, ShiftLeft: 16, Comma: 188, Period: 190, Quote: 222, Slash: 191, Minus: 189, Equal: 187,
+                  F1: 112, F3: 114, F5: 116, F7: 118 };
+const KEYNAME = { Enter: 'Enter', Space: ' ', Backspace: 'Backspace', Escape: 'Escape', ShiftLeft: 'Shift', Comma: ',', Period: '.', Quote: "'", Slash: '/', Minus: '-', Equal: '=' };
+function sendKey(code, down) {
+    let kc = KEYCODE[code], key = KEYNAME[code] || code;
+    if (/^Key[A-Z]$/.test(code)) { kc = code.charCodeAt(3); key = code[3].toLowerCase(); }
+    else if (/^Digit\d$/.test(code)) { kc = code.charCodeAt(5); key = code[5]; }
+    else if (/^F\d+$/.test(code)) key = code;
+    const ev = new KeyboardEvent(down ? 'keydown' : 'keyup', { key, code, bubbles: true, cancelable: true });
+    Object.defineProperty(ev, 'keyCode', { get: () => kc });
+    Object.defineProperty(ev, 'which', { get: () => kc });
+    ((emu && emu.canvas) || document).dispatchEvent(ev);
+}
+
+// ---------- touch pad ----------
+const ANALOG = new Set([16, 17, 18, 19, 20, 21, 22, 23]);   // N64 stick + C buttons are analog axes
+initPad({
+    system: sys.pad,
+    gameId: rom.id,
+    states,
+    hide: rewindOn ? [] : ['rw'],
+    features: {
+        filters,
+        cheats,
+        rewind: { get: () => rewindOn, set(on) { ls.set(REWIND_KEY, on); autoSave(false).finally(() => location.reload()); } },
+        controllerMenu() { if (emu && emu.controlMenu) emu.controlMenu.style.display = ''; else toast('Start the game first'); },
+    },
+    onKey(isDown, index) {
+        if (typeof index === 'string') return sendKey(index.slice(2), isDown);     // "k:KeyA" -> keyboard
+        if (gm) gm.simulateInput(0, index, isDown ? (ANALOG.has(index) ? 0x7fff : 1) : 0);
+    },
+    onAction(act, arg) {
+        if (act === 'ff') {
+            // speed steps: 1x (normal) -> 2x -> 3x -> back to 1x
+            if (!gm) return 1;
+            ffLevel = ffLevel >= 3 ? 1 : ffLevel + 1;
+            if (ffLevel > 1) { gm.setFastForwardRatio(ffLevel); gm.toggleFastForward(1); }
+            else gm.toggleFastForward(0);
+            toast(ffLevel > 1 ? 'Speed ' + ffLevel + '×' : 'Normal speed (1×)');
+            return ffLevel;
+        }
+        if (act === 'controller') { toast(arg ? 'Controller connected — touch pad hidden' : 'Controller disconnected'); return; }
+        if (act === 'pause') { if (gm && started) try { emu.pause(); } catch (e) { /* */ } return; }
+        if (act === 'resume') { if (gm && started) try { emu.play(); } catch (e) { /* */ } return; }
+        if (act === 'restart') { if (gm) gm.restart(); return; }
+        if (act === 'exit') { Promise.all([backupSrm(), autoSave(true)]).finally(() => { location.href = './'; }); }
+    },
+});
+
+// ---------- start EmulatorJS and hook its events ----------
+const s = document.createElement('script');
+s.src = 'ejs/data/loader.js';
+s.onerror = () => { msg.textContent = 'Could not load the emulator files.'; };
+document.body.appendChild(s);
+
+const wait = setInterval(() => {
+    if (!window.EJS_emulator) return;
+    clearInterval(wait);
+    emu = window.EJS_emulator;
+    msg.remove();
+    emu.on('start', async () => {
+        gm = emu.gameManager;
+        await restoreSrm();
+        const f = filters.get();
+        if (f !== 'disabled') emu.enableShader(f);
+        cheats.apply();
+        const auto = await get('states', rom.id + ':auto');
+        if (auto) {
+            setTimeout(() => { try { gm.loadState(auto.data); toast('Resumed where you left off'); } catch (e) { /* */ } started = true; }, 400);
+        } else started = true;
+        setInterval(backupSrm, 15000);
+        setInterval(() => autoSave(false), 60000);
+    });
+}, 100);
+
+addEventListener('pagehide', () => { backupSrm(); autoSave(false); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { backupSrm(); autoSave(true); } });
+</script>
+</body>
+</html>
