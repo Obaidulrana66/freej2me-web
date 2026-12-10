@@ -2,7 +2,7 @@ import { LibMedia } from "../libmedia/libmedia.js";
 import { LibMidi, createUnlockingAudioContext } from "../libmidi/libmidi.js";
 import { codeMap, KeyRepeatManager } from "./key.js";
 import { EventQueue } from "./eventqueue.js";
-import { initGamepad } from "./gamepad.js";
+import { initGamepad } from "./gamepad.js?v=3";
 
 // we need to import natives here, don't use System.loadLibrary
 // since CheerpJ fails to load them in firefox and we can't set breakpoints
@@ -80,8 +80,15 @@ function setListeners() {
             gameId,
             // every touch control ends up here as a normal key code (ArrowUp, Enter, Digit5...)
             onKey: (isDown, key) => {
+                // Send exactly ONE press and ONE release per touch - no keyboard-style
+                // auto-repeat. Games that want "hold to keep walking" check the key
+                // state themselves until they get the release.
+                if (!codeMap[key]) return;
                 const symbol = key.startsWith('Digit') ? key.charCodeAt(5) : '\x00';
-                keyRepeatManager.post(isDown, key, {symbol, ctrlKey: false, shiftKey: false});
+                evtQueue.queueEvent({
+                    kind: isDown ? 'keydown' : 'keyup',
+                    args: [codeMap[key], symbol, false, false]
+                });
             },
             onAction: (act) => {
                 const tap = key => {

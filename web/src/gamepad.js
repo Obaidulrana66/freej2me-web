@@ -342,6 +342,11 @@ export function initGamepad({ gameId = 'default', onKey, onAction }) {
     window.addEventListener('pointerup', pointerEnd);
     window.addEventListener('pointercancel', pointerEnd);
 
+    // Safety net: if iOS ever loses a pointerup, release everything once the
+    // last finger leaves the screen, so no key can stay stuck down.
+    window.addEventListener('touchend', e => { if (e.touches.length === 0 && owners.size) releaseAll(); });
+    window.addEventListener('touchcancel', e => { if (e.touches.length === 0) releaseAll(); });
+
     // iOS: stop long-press magnifier, text selection and double-tap zoom on controls
     root.addEventListener('touchstart', e => { if (e.target.closest('.gc')) e.preventDefault(); }, { passive: false });
     root.addEventListener('contextmenu', e => e.preventDefault());
